@@ -710,27 +710,39 @@ export class WorkspaceComponent {
     }
 
     switch (format) {
-      case 'json':
-        this.exportService.downloadJson('document.json', parsed.formatted || raw);
-        this.toast.show('Downloaded document.json', 'success');
+      case 'json': {
+        const downloaded = this.exportService.downloadJson('document.json', parsed.formatted || raw);
+        this.toast.show(
+          downloaded ? 'Downloaded document.json' : 'Failed to download document.json',
+          downloaded ? 'success' : 'error',
+        );
         break;
-      case 'pdf':
-        this.toast.show('Generating PDF report...', 'info');
-        await this.exportService.downloadPdf(
+      }
+      case 'pdf': {
+        this.toast.show('Preparing vector PDF report...', 'info');
+        const ok = await this.exportService.downloadPdf(
           'jsonlens-report.pdf',
           parsed.formatted || raw,
           this.engine.jsonStats(),
         );
-        this.toast.show('Downloaded jsonlens-report.pdf', 'success');
+        this.toast.show(
+          ok ? 'Downloaded jsonlens-report.pdf' : 'Failed to generate PDF report',
+          ok ? 'success' : 'error',
+        );
         break;
-      case 'csv':
-        if (!parsed.data) {
+      }
+      case 'csv': {
+        if (!this.engine.isValid() || parsed.data === null) {
           this.toast.show('Cannot export invalid JSON to CSV', 'error');
           return;
         }
-        this.exportService.downloadCsv('data.csv', parsed.data);
-        this.toast.show('Downloaded data.csv', 'success');
+        const downloaded = this.exportService.downloadCsv('data.csv', parsed.data);
+        this.toast.show(
+          downloaded ? 'Downloaded data.csv' : 'Failed to export data.csv',
+          downloaded ? 'success' : 'error',
+        );
         break;
+      }
       case 'ts':
         break;
     }

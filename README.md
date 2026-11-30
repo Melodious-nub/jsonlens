@@ -1,7 +1,7 @@
-# JsonLens v2.0.1 — The Ultimate Privacy-First JSON Formatter & All-in-One Developer Suite
+# JsonLens v2.0.2 — The Ultimate Privacy-First JSON Formatter & All-in-One Developer Suite
 
 [![Latest Release](https://img.shields.io/github/v/release/Melodious-nub/jsonlens?color=blue&label=Latest%20Version)](https://github.com/Melodious-nub/jsonlens/releases/latest)
-[![Version](https://img.shields.io/badge/Version-2.0.1-6366f1.svg)](https://github.com/Melodious-nub/jsonlens/releases)
+[![Version](https://img.shields.io/badge/Version-2.0.2-6366f1.svg)](https://github.com/Melodious-nub/jsonlens/releases)
 [![Live Demo](https://img.shields.io/badge/Live%20App-jsonlens.pages.dev-brightgreen?logo=googlechrome)](https://jsonlens.pages.dev)
 [![Angular Version](https://img.shields.io/badge/Angular-22.2-dd0031.svg?logo=angular)](https://angular.dev)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Client%20Side-brightgreen.svg)](#-privacy--security)
@@ -29,7 +29,7 @@
 
 Experience the full developer suite directly in your browser with SSR-fast loading and PWA support:
 
-[![Launch Web App Button](https://img.shields.io/badge/Launch%20App-JsonLens%20v2.0.1-success?style=for-the-badge&logo=googlechrome)](https://jsonlens.pages.dev)
+[![Launch Web App Button](https://img.shields.io/badge/Launch%20App-JsonLens%20v2.0.2-success?style=for-the-badge&logo=googlechrome)](https://jsonlens.pages.dev)
 
 **Dedicated Tool Routes:**
 - `/` — JSON Formatter & Beautifier
@@ -116,8 +116,8 @@ Collaborate across laptops and phones without sacrificing confidentiality:
 ### 📤 Multi-Format Workspace Exports
 Download and share artifacts cleanly in one click:
 - **Formatted `.json`**
-- **Flattened `.csv`**
-- **Professional A4 `.pdf` Report** (generated client-side via `jsPDF` with byte/key/depth statistics)
+- **Flattened `.csv`** (UTF-8 BOM + RFC 4180 escaping for clean Bangla and multi-language Unicode display in Excel)
+- **Professional A4 `.pdf` Report** (1-click direct vector PDF download with byte/key/depth statistics; pure ASCII/Latin-1 via `jsPDF`, and Bangla/Unicode OpenType shaping via lazy-loaded HarfBuzz WASM + `pdf-lib` `/ActualText` for crisp, 100% copyable text)
 - **Typed Code Files** (`.ts`, `.go`, `.py`, `.rs`, etc.)
 - **Diff Reports** (`.md`, `.txt`, and RFC 6902 JSON Patch clipboard copy)
 
@@ -136,7 +136,7 @@ Download and share artifacts cleanly in one click:
 - **Editor Engine:** Monaco Editor `0.57+` with virtualized scrolling
 - **Worker Offloading:** Dedicated background Web Worker for parsing payloads >= 2 MB
 - **Edge Functions (Privacy-Hardened):** Cloudflare Pages Functions + Cloudflare D1 (`functions/api/s.ts` for Zero-Knowledge ciphertext storage, `functions/api/stats.ts` for anonymous telemetry)
-- **Verification:** Strict TypeScript 6 (`noImplicitAny`, strict templates) + Vitest suite (**40 test files / 243 passing tests**) + CI checks on every push
+- **Verification:** Strict TypeScript 6 (`noImplicitAny`, strict templates) + Vitest suite (**42 test files / 258 passing tests**) + CI checks on every push
 
 ---
 
