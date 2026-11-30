@@ -1,8 +1,20 @@
 import { isPlatformBrowser } from '@angular/common';
 import { inject, Injectable, PLATFORM_ID } from '@angular/core';
+import type { jsPDF } from 'jspdf';
 import { JsonStats, JsonValue } from '../models/json-lens.model';
-import { flattenJsonObject } from '../../shared/utils/json-tree.util';
 import { triggerHaptic } from '../../shared/utils/haptics.util';
+import {
+  ensureUtf8Charset,
+  formatReportStatsSummary,
+  hasNonLatin1Chars,
+  jsonToCsv,
+} from '../../shared/utils/export.util';
+import { buildHarfBuzzVectorPdf } from '../../shared/utils/harfbuzz-pdf.util';
+
+export type PdfExportOutcome = 'downloaded' | 'failed';
+
+const PDF_PAGE_MARGIN = 36;
+const PDF_FOOTER_RESERVE = 24;
 
 @Injectable({
   providedIn: 'root',
@@ -12,15 +24,15 @@ export class ExportService {
   private readonly isBrowser = isPlatformBrowser(this.platformId);
 
   downloadJson(filename = 'data.json', content: string): boolean {
-    return this.downloadFile(filename, content, 'application/json');
+    return this.downloadFile(filename, content, 'application/json;charset=utf-8');
   }
 
   downloadTs(filename = 'types.ts', content: string): boolean {
-    return this.downloadFile(filename, content, 'text/typescript');
+    return this.downloadFile(filename, content, 'text/typescript;charset=utf-8');
   }
 
   downloadCsv(filename = 'data.csv', json: JsonValue): boolean {
-    const csvContent = this.jsonToCsv(json);
+    const csvContent = jsonToCsv(json, true);
     return this.downloadFile(filename, csvContent, 'text/csv;charset=utf-8;');
   }
 
@@ -29,13 +41,45 @@ export class ExportService {
     jsonString: string,
     stats?: JsonStats,
   ): Promise<boolean> {
+    const outcome = await this.exportPdf(filename, jsonString, stats);
+    return outcome !== 'failed';
+  }
+
+  /**
+   * Exports a lightweight, selectable, 1-click vector PDF report:
+   * - Pure ASCII/Latin-1 payloads download directly via jsPDF vector text.
+   * - Multi-script Unicode payloads (e.g. Bangla) are shaped via lazy-loaded
+   *   HarfBuzz WASM + Noto TTF fonts into a pdf-lib vector PDF with /ActualText
+   *   so all text is crisp, lightweight, and 100% copyable.
+   */
+  async exportPdf(
+    filename = 'jsonlens-report.pdf',
+    jsonString: string,
+    stats?: JsonStats,
+  ): Promise<PdfExportOutcome> {
     if (!this.isBrowser) {
-      return false;
+      return 'failed';
+    }
+
+    const normalized = jsonString.replace(/\r\n/g, '\n');
+
+    if (hasNonLatin1Chars(normalized)) {
+      try {
+        const pdfBytes = await buildHarfBuzzVectorPdf(normalized, stats);
+        const ok = this.downloadBlob(
+          filename,
+          new Blob([pdfBytes.slice().buffer], { type: 'application/pdf' }),
+        );
+        return ok ? 'downloaded' : 'failed';
+      } catch (err) {
+        console.error('Unicode PDF export failed:', err);
+        return 'failed';
+      }
     }
 
     try {
-      const { jsPDF } = await import('jspdf');
-      const doc = new jsPDF({
+      const { jsPDF: JsPdfCtor } = await import('jspdf');
+      const doc = new JsPdfCtor({
         orientation: 'portrait',
         unit: 'pt',
         format: 'a4',
@@ -43,61 +87,17 @@ export class ExportService {
 
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 36;
-      const contentWidth = pageWidth - margin * 2;
+      const contentWidth = pageWidth - PDF_PAGE_MARGIN * 2;
+      const startY = this.drawPdfHeader(doc, pageWidth, contentWidth, stats);
 
-      // Header Banner
-      doc.setFillColor(15, 23, 42); // slate-900
-      doc.rect(0, 0, pageWidth, 60, 'F');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(16);
-      doc.setTextColor(248, 250, 252);
-      doc.text('JsonLens — Export Report', margin, 36);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(148, 163, 184);
-      doc.text(new Date().toUTCString(), pageWidth - margin, 36, { align: 'right' });
-
-      let currentY = 85;
-
-      // Stats block if provided
-      if (stats) {
-        doc.setFillColor(241, 245, 249);
-        doc.roundedRect(margin, currentY, contentWidth, 38, 4, 4, 'F');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.setTextColor(51, 65, 85);
-
-        const statsText = `Size: ${(stats.byteSize / 1024).toFixed(2)} KB   |   Keys: ${stats.keyCount}   |   Depth: ${stats.maxDepth}   |   Objects: ${stats.objectCount}   |   Arrays: ${stats.arrayCount}`;
-        doc.text(statsText, margin + 12, currentY + 23);
-
-        currentY += 55;
-      }
-
-      // JSON Content in Monospace font
-      doc.setFont('courier', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(30, 41, 59);
-
-      const splitLines = doc.splitTextToSize(jsonString, contentWidth) as string[];
-
-      for (const line of splitLines) {
-        if (currentY > pageHeight - margin) {
-          doc.addPage();
-          currentY = margin + 10;
-        }
-        doc.text(line, margin, currentY);
-        currentY += 12;
-      }
+      this.renderVectorPdfBody(doc, normalized, startY, pageHeight, contentWidth);
+      this.drawPdfPageNumbers(doc, pageWidth, pageHeight);
 
       doc.save(filename);
-      return true;
+      return 'downloaded';
     } catch (err) {
       console.error('PDF export failed:', err);
-      return false;
+      return 'failed';
     }
   }
 
@@ -111,7 +111,6 @@ export class ExportService {
         triggerHaptic(8);
         return true;
       }
-      // Fallback
       const textArea = document.createElement('textarea');
       textArea.value = text;
       textArea.style.position = 'fixed';
@@ -134,8 +133,15 @@ export class ExportService {
     if (!this.isBrowser) {
       return false;
     }
+    const resolvedMime = ensureUtf8Charset(mimeType);
+    return this.downloadBlob(filename, new Blob([content], { type: resolvedMime }));
+  }
+
+  private downloadBlob(filename: string, blob: Blob): boolean {
+    if (!this.isBrowser) {
+      return false;
+    }
     try {
-      const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -150,53 +156,80 @@ export class ExportService {
     }
   }
 
-  private jsonToCsv(json: JsonValue): string {
-    if (json === null) {
-      return '';
+  private drawPdfHeader(
+    doc: jsPDF,
+    pageWidth: number,
+    contentWidth: number,
+    stats?: JsonStats,
+  ): number {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageWidth, 60, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(248, 250, 252);
+    doc.text('JsonLens - Export Report', PDF_PAGE_MARGIN, 36);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(148, 163, 184);
+    doc.text(new Date().toUTCString(), pageWidth - PDF_PAGE_MARGIN, 36, { align: 'right' });
+
+    let currentY = 85;
+    if (stats) {
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(PDF_PAGE_MARGIN, currentY, contentWidth, 38, 4, 4, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(51, 65, 85);
+      doc.text(formatReportStatsSummary(stats), PDF_PAGE_MARGIN + 12, currentY + 23);
+
+      currentY += 55;
     }
 
-    let items: Record<string, unknown>[] = [];
+    return currentY;
+  }
 
-    if (Array.isArray(json)) {
-      items = json.map((item) => {
-        if (typeof item === 'object' && item !== null && !Array.isArray(item)) {
-          return flattenJsonObject(item as JsonValue);
-        }
-        return { value: item };
-      });
-    } else if (typeof json === 'object') {
-      items = [flattenJsonObject(json)];
-    } else {
-      items = [{ value: json }];
-    }
+  private renderVectorPdfBody(
+    doc: jsPDF,
+    text: string,
+    startY: number,
+    pageHeight: number,
+    contentWidth: number,
+  ): void {
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(30, 41, 59);
 
-    if (items.length === 0) {
-      return '';
-    }
+    let currentY = startY;
+    const splitLines = doc.splitTextToSize(text, contentWidth) as string[];
+    const maxY = pageHeight - PDF_PAGE_MARGIN - PDF_FOOTER_RESERVE;
 
-    const headers = Array.from(
-      items.reduce((acc, obj) => {
-        Object.keys(obj).forEach((k) => acc.add(k));
-        return acc;
-      }, new Set<string>()),
-    );
-
-    const escapeCsv = (val: unknown): string => {
-      if (val === null || val === undefined) return '';
-      const str = typeof val === 'object' ? JSON.stringify(val) : String(val);
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return `"${str.replace(/"/g, '""')}"`;
+    for (const line of splitLines) {
+      if (currentY > maxY) {
+        doc.addPage();
+        currentY = PDF_PAGE_MARGIN + 10;
       }
-      return str;
-    };
-
-    const csvRows: string[] = [headers.map(escapeCsv).join(',')];
-
-    for (const item of items) {
-      const row = headers.map((header) => escapeCsv(item[header]));
-      csvRows.push(row.join(','));
+      doc.text(line, PDF_PAGE_MARGIN, currentY);
+      currentY += 12;
     }
+  }
 
-    return csvRows.join('\r\n');
+  private drawPdfPageNumbers(doc: jsPDF, pageWidth: number, pageHeight: number): void {
+    const pageCount = doc.getNumberOfPages();
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+
+    for (let page = 1; page <= pageCount; page++) {
+      doc.setPage(page);
+      doc.text(
+        `Page ${page} of ${pageCount}`,
+        pageWidth - PDF_PAGE_MARGIN,
+        pageHeight - 16,
+        { align: 'right' },
+      );
+    }
   }
 }

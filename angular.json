@@ -53,11 +53,15 @@
               "rgbcolor",
               "core-js",
               "qrcode",
-              "dijkstrajs"
+              "dijkstrajs",
+              "pako"
             ],
             "loader": {
               ".ttf": "file"
             },
+            "externalDependencies": [
+              "module"
+            ],
             "ssr": {
               "entry": "src/server.ts"
             }
