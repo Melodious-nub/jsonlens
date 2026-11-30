@@ -32,6 +32,11 @@
                 "glob": "**/*",
                 "input": "node_modules/monaco-editor/min/vs",
                 "output": "/assets/monaco/min/vs"
+              },
+              {
+                "glob": "harfbuzz.wasm",
+                "input": "node_modules/harfbuzzjs/dist",
+                "output": "/"
               }
             ],
             "styles": [
